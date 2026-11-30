@@ -449,6 +449,106 @@ function setComboValues(
 }
 
 
+/* ============================================================
+ * Primitive 下拉框同步
+ * ============================================================
+ *
+ * 后端为了让不同节点可以选择不同 TXT 文件的标题，
+ * “预设标题”的静态 Schema 必须包含全部标题。
+ * Primitive 会读取这个静态 Schema，因此需要把当前节点
+ * 动态收窄后的标题列表同步到已连接的 Primitive。
+ */
+
+function getGraphLink(graph, linkId) {
+    if (!graph || linkId === undefined || linkId === null) {
+        return null;
+    }
+
+    return (
+        graph.getLink?.(linkId) ||
+        graph.links?.get?.(linkId) ||
+        graph.links?.[linkId] ||
+        null
+    );
+}
+
+
+function syncConnectedPrimitiveOptions(node, widgetName) {
+    if (!node || !node.graph) {
+        return;
+    }
+
+    const widget = findWidget(node, widgetName);
+    const values = safeArray(widget?.options?.values)
+        .filter(value => typeof value === "string");
+
+    if (values.length === 0) {
+        return;
+    }
+
+    const slot = safeArray(node.inputs).findIndex(
+        input => input?.widget?.name === widgetName
+    );
+
+    if (slot < 0) {
+        return;
+    }
+
+    const link = getGraphLink(node.graph, node.inputs[slot]?.link);
+    if (!link) {
+        return;
+    }
+
+    const originId =
+        link.origin_id ?? link.originId;
+
+    const primitive = node.graph.getNodeById?.(originId);
+    const primitiveWidget = primitive?.widgets?.[0];
+
+    if (
+        primitive?.type !== "PrimitiveNode" ||
+        !primitiveWidget
+    ) {
+        return;
+    }
+
+    if (!isObject(primitiveWidget.options)) {
+        primitiveWidget.options = {};
+    }
+
+    primitiveWidget.options.values = [...values];
+
+    const currentValue = getWidgetValue(primitiveWidget);
+    if (!values.includes(currentValue)) {
+        const sourceValue = getWidgetValue(widget);
+        primitiveWidget.value = values.includes(sourceValue)
+            ? sourceValue
+            : values[0];
+    }
+
+    redrawNode(primitive);
+}
+
+
+function scheduleConnectedPrimitiveSync(node, delay = 0) {
+    if (!node) {
+        return;
+    }
+
+    if (node.__editablePrimitiveSyncTimer) {
+        clearTimeout(node.__editablePrimitiveSyncTimer);
+    }
+
+    node.__editablePrimitiveSyncTimer = setTimeout(
+        function () {
+            node.__editablePrimitiveSyncTimer = null;
+            syncConnectedPrimitiveOptions(node, "预设标题");
+        },
+        delay
+    );
+}
+
+
 /*
  * ============================================================
  * HTTP 请求
@@ -733,6 +833,15 @@ async function refreshNode(
             notifyWorkflow
         );
 
+        syncConnectedPrimitiveOptions(
+            node,
+            "预设标题"
+        );
+        scheduleConnectedPrimitiveSync(
+            node,
+            50
+        );
+
         redrawNode(node);
 
     } catch (error) {
@@ -848,6 +957,15 @@ async function onFileChanged(node) {
             file,
             selectedTitle,
             true
+        );
+
+        syncConnectedPrimitiveOptions(
+            node,
+            "预设标题"
+        );
+        scheduleConnectedPrimitiveSync(
+            node,
+            50
         );
 
         redrawNode(node);
@@ -1141,6 +1259,11 @@ function setupNode(node) {
         node,
         150
     );
+
+    scheduleConnectedPrimitiveSync(
+        node,
+        0
+    );
 }
 
 
@@ -1210,6 +1333,31 @@ app.registerExtension({
                 scheduleInitialRefresh(
                     this,
                     250
+                );
+
+                return result;
+            };
+
+        const oldOnConnectionsChange =
+            nodeType.prototype.onConnectionsChange;
+
+        nodeType.prototype.onConnectionsChange =
+            function () {
+                const result =
+                    oldOnConnectionsChange
+                        ? oldOnConnectionsChange.apply(
+                            this,
+                            arguments
+                        )
+                        : undefined;
+
+                /*
+                 * Primitive 连接到“预设标题”后，
+                 * 等 ComfyUI 创建完 Primitive 控件再同步标题列表。
+                 */
+                scheduleConnectedPrimitiveSync(
+                    this,
+                    50
                 );
 
                 return result;
