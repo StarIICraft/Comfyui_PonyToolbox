@@ -209,8 +209,8 @@
       "widgets_values": [
         "FeyNoBg 抠图",
         1,
-        -0.1,
-        0.07,
+        0,
+        0,
         false,
         true,
         "透明背景",
@@ -220,8 +220,8 @@
       "widgets_values_named": {
         "backend": "FeyNoBg 抠图",
         "sensitivity": 1,
-        "mask_offset_percent": -0.1,
-        "mask_feather_percent": 0.07,
+        "mask_offset_percent": 0,
+        "mask_feather_percent": 0,
         "invert_output": false,
         "refine_foreground": true,
         "background": "透明背景",

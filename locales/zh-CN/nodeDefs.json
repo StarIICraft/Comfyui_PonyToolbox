@@ -241,11 +241,11 @@
   },
   "PonyToolboxMatting": {
     "display_name": "抠图-小马",
-    "description": "使用本地 INSPYRENET 或 FeyNoBg 模型抠图，输出 RGBA、遮罩和遮罩预览。",
+    "description": "使用本地 INSPYRENET、FeyNoBg 或 BEN3 模型抠图，输出 RGBA、遮罩和遮罩预览。",
     "inputs": {
       "backend": {
         "name": "抠图模型",
-        "tooltip": "选择本地抠图模型：INSPYRENET 或 FeyNoBg。"
+        "tooltip": "选择本地抠图模型：INSPYRENET、FeyNoBg 或 BEN3。"
       },
       "image": {
         "name": "图像",
@@ -257,11 +257,11 @@
       },
       "mask_offset_percent": {
         "name": "遮罩偏移百分比",
-        "tooltip": "按图像百万像素等效边长调整遮罩；正数扩张，负数收缩，默认 -0.1%。"
+        "tooltip": "范围 -0.1%～0.1%，步进 0.01%，默认 0；正数扩张，负数收缩，支持亚像素偏移。"
       },
       "mask_feather_percent": {
         "name": "遮罩羽化百分比",
-        "tooltip": "先偏移再羽化；按图像百万像素等效边长计算高斯半径，默认 0.07%。"
+        "tooltip": "范围 0～0.1%，步进 0.01%，默认 0；先偏移再羽化，按 sqrt(宽×高) 计算小数像素高斯半径。"
       },
       "invert_output": {
         "name": "反转遮罩",
@@ -282,6 +282,14 @@
       "memory_policy": {
         "name": "显存策略",
         "tooltip": "保持模型加载可加快连续运行；每次卸载可释放显存。"
+      },
+      "ben3_model": {
+        "name": "BEN3 权重",
+        "tooltip": "控件始终可见，仅 BEN3 模式可编辑。FP16 省显存且推荐；FP32 的遮罩效果与 FP16 几乎一致。"
+      },
+      "ben3_image_size": {
+        "name": "输入图像像素值",
+        "tooltip": "BEN3 与 INSPYRENET 共用，范围 768～2048，步进 256，默认 1280；FeyNoBg 固定使用 1024。"
       }
     },
     "outputs": {

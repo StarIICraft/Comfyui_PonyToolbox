@@ -241,11 +241,11 @@
   },
   "PonyToolboxMatting": {
     "display_name": "Matting-Pony",
-    "description": "Remove backgrounds with local INSPYRENET or FeyNoBg models and output RGBA, mask, and mask preview.",
+    "description": "Remove backgrounds with local INSPYRENET, FeyNoBg, or BEN3 models and output RGBA, mask, and mask preview.",
     "inputs": {
       "backend": {
         "name": "Matting Model",
-        "tooltip": "Select the local INSPYRENET or FeyNoBg model."
+        "tooltip": "Select the local INSPYRENET, FeyNoBg, or BEN3 model."
       },
       "image": {
         "name": "Image",
@@ -257,11 +257,11 @@
       },
       "mask_offset_percent": {
         "name": "Mask Offset Percent",
-        "tooltip": "Offset based on megapixel-equivalent image length; positive expands, negative contracts. Default -0.1%."
+        "tooltip": "Range -0.1% to 0.1%, step 0.01%, default 0. Positive expands and negative contracts with subpixel precision."
       },
       "mask_feather_percent": {
         "name": "Mask Feather Percent",
-        "tooltip": "Feather after offset using a Gaussian radius based on megapixel-equivalent image length. Default 0.07%."
+        "tooltip": "Range 0 to 0.1%, step 0.01%, default 0. Feather after offset using a fractional-pixel Gaussian radius."
       },
       "invert_output": {
         "name": "Invert Mask",
@@ -282,6 +282,14 @@
       "memory_policy": {
         "name": "Memory Policy",
         "tooltip": "Keep the model loaded for speed or unload it after each run."
+      },
+      "ben3_model": {
+        "name": "BEN3 Weights",
+        "tooltip": "Shown only for the BEN3 backend. FP16 is recommended; FP32 produces an almost identical mask."
+      },
+      "ben3_image_size": {
+        "name": "Input Image Pixel Size",
+        "tooltip": "Shared by BEN3 and INSPYRENET, range 768-2048 with step 256, default 1280. FeyNoBg is fixed at 1024."
       }
     },
     "outputs": {

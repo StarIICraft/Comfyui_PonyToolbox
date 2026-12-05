@@ -16,19 +16,32 @@ def mask_percent_to_pixels(width, height, percent):
 def mask_offset_pixels(width, height, percent):
     percent = float(percent)
     if percent == 0:
-        return 0
+        return 0.0
 
     radius = mask_percent_to_pixels(width, height, percent)
-    rounded = int(math.floor(radius + 0.5))
-    rounded = max(1, rounded)
-    return rounded if percent > 0 else -rounded
+    return radius if percent > 0 else -radius
 
 
 def offset_then_feather(mask, offset_px, feather_px):
     if offset_px:
-        size = abs(int(offset_px)) * 2 + 1
+        radius = abs(float(offset_px))
+        lower = int(math.floor(radius))
+        upper = int(math.ceil(radius))
         filter_type = ImageFilter.MaxFilter if offset_px > 0 else ImageFilter.MinFilter
-        mask = mask.filter(filter_type(size))
+
+        lower_mask = mask
+        if lower:
+            lower_mask = mask.filter(filter_type(lower * 2 + 1))
+
+        if upper != lower:
+            upper_mask = mask.filter(filter_type(upper * 2 + 1))
+            mask = Image.blend(
+                lower_mask,
+                upper_mask,
+                radius - lower,
+            )
+        else:
+            mask = lower_mask
 
     if feather_px > 0:
         mask = mask.filter(ImageFilter.GaussianBlur(float(feather_px)))

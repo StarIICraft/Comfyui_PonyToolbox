@@ -68,11 +68,27 @@ class MaskPercentTests(unittest.TestCase):
     def test_effective_radius_is_capped_at_64_pixels(self):
         self.assertEqual(mask_percent_to_pixels(16384, 16384, 1.0), 64.0)
 
-    def test_nonzero_offset_rounds_to_at_least_one_pixel(self):
-        self.assertEqual(mask_offset_pixels(512, 512, -0.1), -1)
-        self.assertEqual(mask_offset_pixels(1024, 1024, 0.0001), 1)
-        self.assertEqual(mask_offset_pixels(1920, 1080, -1.0), -14)
-        self.assertEqual(mask_offset_pixels(4096, 4096, 1.0), 41)
+    def test_nonzero_offset_remains_subpixel(self):
+        self.assertAlmostEqual(
+            mask_offset_pixels(256, 256, -0.1),
+            -0.256,
+        )
+        self.assertAlmostEqual(
+            mask_offset_pixels(512, 512, -0.1),
+            -0.512,
+        )
+        self.assertAlmostEqual(
+            mask_offset_pixels(1024, 1024, -0.1),
+            -1.024,
+        )
+        self.assertAlmostEqual(
+            mask_offset_pixels(1920, 1080, -1.0),
+            -14.4,
+        )
+        self.assertAlmostEqual(
+            mask_offset_pixels(4096, 4096, 1.0),
+            40.96,
+        )
         self.assertEqual(mask_offset_pixels(1024, 1024, 0), 0)
 
     def test_offset_is_applied_before_feather(self):
@@ -90,6 +106,19 @@ class MaskPercentTests(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(actual), np.asarray(expected))
         self.assertFalse(np.array_equal(np.asarray(actual), np.asarray(reverse)))
 
+    def test_fractional_offset_blends_integer_morphology_steps(self):
+        mask = Image.new("L", (9, 9), 0)
+        ImageDraw.Draw(mask).rectangle((2, 2, 6, 6), fill=255)
+
+        actual = offset_then_feather(mask, -0.25, 0)
+        eroded = mask.filter(ImageFilter.MinFilter(3))
+        expected = Image.blend(mask, eroded, 0.25)
+
+        np.testing.assert_array_equal(
+            np.asarray(actual),
+            np.asarray(expected),
+        )
+
     def test_adjust_mask_uses_percentage_inputs(self):
         mask = Image.new("L", (5, 5), 0)
         mask.putpixel((2, 2), 255)
@@ -97,6 +126,14 @@ class MaskPercentTests(unittest.TestCase):
         adjusted = adjust_mask(mask, 1.0, 0.0, 0.0, False)
 
         np.testing.assert_array_equal(np.asarray(adjusted), np.asarray(mask))
+
+    def test_shared_size_is_clamped_and_patch_aligned(self):
+        node = _load_matting_node()
+
+        self.assertEqual(node._shared_inference_size(1000), 1008)
+        self.assertEqual(node._shared_inference_size(300), 768)
+        self.assertEqual(node._shared_inference_size(128), 768)
+        self.assertEqual(node._shared_inference_size(4096), 2048)
 
 
 class MattingNodeSchemaTests(unittest.TestCase):
@@ -124,22 +161,42 @@ class MattingNodeSchemaTests(unittest.TestCase):
 
     def test_percentage_mask_inputs_and_defaults(self):
         node = _load_matting_node()
-        required = node.PonyToolboxMatting.INPUT_TYPES()["required"]
+        inputs = node.PonyToolboxMatting.INPUT_TYPES()
+        required = inputs["required"]
+        optional = inputs["optional"]
 
         self.assertNotIn("mask_blur", required)
         self.assertNotIn("mask_offset", required)
+        self.assertEqual(
+            required["backend"][0],
+            [
+                "INSPYRENET 抠图",
+                "FeyNoBg 抠图",
+                "BEN3 抠图",
+            ],
+        )
+        self.assertEqual(
+            optional["ben3_model"][0],
+            ["FP16 快速（推荐）", "FP32 高精度"],
+        )
+        self.assertEqual(optional["ben3_image_size"][0], "INT")
+        self.assertEqual(optional["ben3_image_size"][1]["default"], 1280)
+        self.assertEqual(optional["ben3_image_size"][1]["min"], 768)
+        self.assertEqual(optional["ben3_image_size"][1]["max"], 2048)
+        self.assertEqual(optional["ben3_image_size"][1]["step"], 256)
+        self.assertNotIn("ben3_model", required)
         self.assertEqual(required["mask_offset_percent"][0], "FLOAT")
         self.assertEqual(required["mask_feather_percent"][0], "FLOAT")
 
         offset = required["mask_offset_percent"][1]
         feather = required["mask_feather_percent"][1]
-        self.assertEqual(offset["default"], -0.1)
-        self.assertEqual(offset["min"], -1.0)
-        self.assertEqual(offset["max"], 1.0)
+        self.assertEqual(offset["default"], 0.0)
+        self.assertEqual(offset["min"], -0.1)
+        self.assertEqual(offset["max"], 0.1)
         self.assertEqual(offset["step"], 0.01)
-        self.assertEqual(feather["default"], 0.07)
+        self.assertEqual(feather["default"], 0.0)
         self.assertEqual(feather["min"], 0.0)
-        self.assertEqual(feather["max"], 1.0)
+        self.assertEqual(feather["max"], 0.1)
         self.assertEqual(feather["step"], 0.01)
 
     def test_native_key_layout_is_preserved_when_supported(self):

@@ -15,6 +15,11 @@ from comfy.model_patcher import ModelPatcher
 import folder_paths
 
 try:
+    import cv2
+except ImportError:
+    cv2 = None
+
+try:
     from .pony_toolbox_mask import adjust_mask
 except ImportError:
     from pony_toolbox_mask import adjust_mask
@@ -27,12 +32,19 @@ MODEL_PATHS = {
 MODEL_LABELS = {
     "INSPYRENET 抠图": "INSPYRENET",
     "FeyNoBg 抠图": "FeyNoBg",
+    "BEN3 抠图": "BEN3",
 }
+BEN3_MODELS = {
+    "FP16 快速（推荐）": ("ben3_fp16.safetensors", True),
+    "FP32 高精度": ("ben3.safetensors", False),
+}
+DEFAULT_INFERENCE_SIZE = 1280
+MIN_INFERENCE_SIZE = 768
+MAX_INFERENCE_SIZE = 2048
 MEMORY_KEEP = "保持模型加载"
 MEMORY_UNLOAD = "每次运行后卸载"
 BACKGROUND_ALPHA = "透明背景"
 BACKGROUND_COLOR = "纯色背景"
-MODEL_RESOLUTION = 1024
 
 _MODEL_CACHE = {
     "key": None,
@@ -43,6 +55,17 @@ _MODEL_CACHE = {
     "processor": None,
 }
 _MODEL_LOCK = threading.RLock()
+
+
+def _shared_inference_size(value):
+    size = max(
+        MIN_INFERENCE_SIZE,
+        min(MAX_INFERENCE_SIZE, int(value)),
+    )
+    return min(
+        MAX_INFERENCE_SIZE,
+        (size + 8) // 16 * 16,
+    )
 
 
 @contextmanager
@@ -357,11 +380,18 @@ def _adapt_feynobg_state_dict(
 
 
 def _load_feynobg(model_path):
-    from .pony_toolbox_feynobg.birefnet.modeling_birefnet import (
-        BiRefNet,
-        BiRefNetConfig,
-        _remap_legacy_state_dict,
-    )
+    try:
+        from .pony_toolbox_feynobg.birefnet.modeling_birefnet import (
+            BiRefNet,
+            BiRefNetConfig,
+            _remap_legacy_state_dict,
+        )
+    except ImportError:
+        from pony_toolbox_feynobg.birefnet.modeling_birefnet import (
+            BiRefNet,
+            BiRefNetConfig,
+            _remap_legacy_state_dict,
+        )
     from safetensors.torch import load_file
 
     model_dir = model_path.parent
@@ -417,9 +447,27 @@ def _load_feynobg(model_path):
     return None, model, processor
 
 
-def _load_backend(backend, model_path):
+def _load_ben3(model_path, use_fp16):
+    try:
+        from .pony_toolbox_ben3 import BEN3Model
+    except ImportError:
+        from pony_toolbox_ben3 import BEN3Model
+
+    model = BEN3Model(model_path)
+    if use_fp16 and torch.cuda.is_available():
+        model = model.half()
+    model.eval()
+    return None, model, {"use_fp16": bool(use_fp16)}
+
+
+def _load_backend(backend, model_path, use_fp16=False):
     load_device = model_management.get_torch_device()
-    key = (backend, str(model_path), str(load_device))
+    key = (
+        backend,
+        str(model_path),
+        str(load_device),
+        bool(use_fp16),
+    )
 
     with _MODEL_LOCK:
         if _MODEL_CACHE["key"] != key:
@@ -429,8 +477,13 @@ def _load_backend(backend, model_path):
 
             if backend == "INSPYRENET":
                 remover, model, processor = _load_inspyrenet(model_path)
-            else:
+            elif backend == "FeyNoBg":
                 remover, model, processor = _load_feynobg(model_path)
+            else:
+                remover, model, processor = _load_ben3(
+                    model_path,
+                    use_fp16,
+                )
 
             patcher = ModelPatcher(
                 model,
@@ -455,16 +508,91 @@ def _load_backend(backend, model_path):
         return patcher, _MODEL_CACHE["remover"], patcher.model, _MODEL_CACHE["processor"]
 
 
-def _make_mask(source, backend, model, remover, processor):
+def _make_mask(
+    source,
+    backend,
+    model,
+    remover,
+    processor,
+    inference_image_size=DEFAULT_INFERENCE_SIZE,
+):
     if backend == "INSPYRENET":
+        size = _shared_inference_size(inference_image_size)
         width, height = source.size
         aspect = height / width
         resized = source.resize(
-            (MODEL_RESOLUTION, max(1, int(MODEL_RESOLUTION * aspect))),
+            (size, max(1, int(size * aspect))),
             Image.Resampling.LANCZOS,
         )
-        prediction = remover.process(resized, type="map").convert("L")
-        return prediction.resize(source.size, Image.Resampling.LANCZOS)
+        resized = resized.resize(
+            (size, size),
+            Image.Resampling.BILINEAR,
+        )
+        values = np.asarray(resized, dtype=np.float32) / 255.0
+        values = (
+            values
+            - np.asarray([0.485, 0.456, 0.406], dtype=np.float32)
+        ) / np.asarray([0.229, 0.224, 0.225], dtype=np.float32)
+        pixel_values = torch.from_numpy(
+            values
+        ).permute(2, 0, 1).unsqueeze(0).to(
+            device=next(model.parameters()).device,
+            dtype=next(model.parameters()).dtype,
+        )
+        with torch.no_grad():
+            alpha = model(pixel_values)
+        alpha = torch.nn.functional.interpolate(
+            alpha.float(),
+            size=(source.height, source.width),
+            mode="bilinear",
+            align_corners=False,
+        )
+        if alpha.ndim == 4:
+            alpha = alpha[:, 0]
+        alpha = alpha[0].detach().cpu().clamp(0, 1).numpy()
+        return Image.fromarray(
+            np.round(alpha * 255.0).astype(np.uint8),
+            mode="L",
+        )
+
+    if backend == "BEN3":
+        size = _shared_inference_size(inference_image_size)
+        rgb_source = source.convert("RGB")
+        if cv2 is not None:
+            resized = cv2.resize(
+                np.asarray(rgb_source, dtype=np.uint8),
+                (size, size),
+                interpolation=cv2.INTER_LANCZOS4,
+            )
+        else:
+            resized = np.asarray(
+                rgb_source.resize(
+                    (size, size),
+                    Image.Resampling.LANCZOS,
+                ),
+                dtype=np.uint8,
+            )
+        pixel_values = (
+            torch.from_numpy(resized)
+            .permute(2, 0, 1)
+            .unsqueeze(0)
+            .float()
+            .div(255.0)
+            .to(device=next(model.parameters()).device)
+        )
+        with torch.no_grad():
+            alpha = model(pixel_values)
+        alpha = torch.nn.functional.interpolate(
+            alpha.unsqueeze(1).float(),
+            size=(source.height, source.width),
+            mode="bilinear",
+            align_corners=False,
+        )[0, 0]
+        alpha = alpha.detach().cpu().clamp(0, 1).numpy()
+        return Image.fromarray(
+            np.round(alpha * 255.0).astype(np.uint8),
+            mode="L",
+        )
 
     width = int(processor["size"]["width"])
     height = int(processor["size"]["height"])
@@ -521,7 +649,7 @@ class PonyToolboxMatting:
         return {
             "required": {
                 "backend": (
-                    ["INSPYRENET 抠图", "FeyNoBg 抠图"],
+                    ["INSPYRENET 抠图", "FeyNoBg 抠图", "BEN3 抠图"],
                     {"default": "INSPYRENET 抠图", "tooltip": "选择本地抠图模型后端。"},
                 ),
                 "image": ("IMAGE", {"tooltip": "需要去除背景的图像批次。"}),
@@ -538,21 +666,21 @@ class PonyToolboxMatting:
                 "mask_offset_percent": (
                     "FLOAT",
                     {
-                        "default": -0.1,
-                        "min": -1.0,
-                        "max": 1.0,
+                        "default": 0.0,
+                        "min": -0.1,
+                        "max": 0.1,
                         "step": 0.01,
-                        "tooltip": "按图像百万像素等效边长调整遮罩；正数扩张，负数收缩。",
+                        "tooltip": "范围 -0.1%～0.1%，默认 0；正数扩张，负数收缩，支持亚像素偏移。",
                     },
                 ),
                 "mask_feather_percent": (
                     "FLOAT",
                     {
-                        "default": 0.07,
+                        "default": 0.0,
                         "min": 0.0,
-                        "max": 1.0,
+                        "max": 0.1,
                         "step": 0.01,
-                        "tooltip": "先偏移再羽化；按图像百万像素等效边长计算高斯半径。",
+                        "tooltip": "范围 0～0.1%，默认 0；先偏移再羽化，按 sqrt(宽×高) 计算小数像素高斯半径。",
                     },
                 ),
                 "invert_output": (
@@ -587,7 +715,26 @@ class PonyToolboxMatting:
                         "tooltip": "保持加载可加快连续运行；每次卸载会释放显存并允许 ComfyUI 清理机制接管。",
                     },
                 ),
-            }
+            },
+            "optional": {
+                "ben3_model": (
+                    list(BEN3_MODELS),
+                    {
+                        "default": "FP16 快速（推荐）",
+                        "tooltip": "仅选择 BEN3 抠图时使用；FP16 与 FP32 的遮罩效果几乎一致，优先使用 FP16。",
+                    },
+                ),
+                "ben3_image_size": (
+                    "INT",
+                    {
+                        "default": DEFAULT_INFERENCE_SIZE,
+                        "min": MIN_INFERENCE_SIZE,
+                        "max": MAX_INFERENCE_SIZE,
+                        "step": 256,
+                        "tooltip": "输入图像像素值；BEN3 与 INSPYRENET 共用，默认 1280。FeyNoBg 固定使用 1024。",
+                    },
+                ),
+            },
         }
 
     RETURN_TYPES = ("IMAGE", "MASK", "IMAGE")
@@ -595,7 +742,7 @@ class PonyToolboxMatting:
     FUNCTION = "remove_background"
     CATEGORY = "小马工具箱/图像"
     DESCRIPTION = (
-        "使用本地 INSPYRENET 或 FeyNoBg 模型抠图，输出 RGBA/纯色背景图像、"
+        "使用本地 INSPYRENET、FeyNoBg 或 BEN3 模型抠图，输出 RGBA/纯色背景图像、"
         "遮罩和遮罩预览。模型会注册到 ComfyUI 模型管理器。"
     )
 
@@ -604,22 +751,40 @@ class PonyToolboxMatting:
         backend="INSPYRENET 抠图",
         image=None,
         sensitivity=1.0,
-        mask_offset_percent=-0.1,
-        mask_feather_percent=0.07,
+        mask_offset_percent=0.0,
+        mask_feather_percent=0.0,
         invert_output=False,
         refine_foreground=True,
         background=BACKGROUND_ALPHA,
         background_color="#222222",
         memory_policy=MEMORY_KEEP,
+        ben3_model="FP16 快速（推荐）",
+        ben3_image_size=DEFAULT_INFERENCE_SIZE,
     ):
         backend_name = MODEL_LABELS[backend]
-        model_path = Path(folder_paths.models_dir) / MODEL_PATHS[backend_name]
+        use_fp16 = False
+        if backend_name == "BEN3":
+            try:
+                filename, use_fp16 = BEN3_MODELS[ben3_model]
+            except KeyError as error:
+                raise ValueError(f"未知 BEN3 模型：{ben3_model}") from error
+            model_path = (
+                Path(folder_paths.models_dir) / "ben3" / filename
+            )
+        else:
+            model_path = (
+                Path(folder_paths.models_dir) / MODEL_PATHS[backend_name]
+            )
         if not model_path.is_file():
             raise FileNotFoundError(f"找不到 {backend_name} 模型：{model_path}")
         if backend_name == "FeyNoBg" and not model_path.with_name("config.json").is_file():
             raise FileNotFoundError(f"找不到 FeyNoBg 配置：{model_path.parent / 'config.json'}")
 
-        patcher, remover, model, processor = _load_backend(backend_name, model_path)
+        patcher, remover, model, processor = _load_backend(
+            backend_name,
+            model_path,
+            use_fp16,
+        )
         try:
             output_images = []
             masks = []
@@ -632,6 +797,7 @@ class PonyToolboxMatting:
                     model,
                     remover,
                     processor,
+                    ben3_image_size,
                 )
                 mask = adjust_mask(
                     mask,

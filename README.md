@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-ComfyUI Pony Toolbox is a growing utility collection for ComfyUI workflows, covering text preset selection, prompt processing, generic branch switching, and unified INSPYRENET/FeyNoBg matting.
+ComfyUI Pony Toolbox is a growing utility collection for ComfyUI workflows, covering text preset selection, prompt processing, generic branch switching, and unified INSPYRENET/FeyNoBg/BEN3 matting.
 
 ![Overview](docs/images/00_overview.png)
 
@@ -17,7 +17,7 @@ ComfyUI Pony Toolbox is a growing utility collection for ComfyUI workflows, cove
 | `PonyToolboxAdvancedTextConcat` | Advanced Text Concat-Pony | Join 1-32 dynamic text rows with an optional delimiter and escape decoding. |
 | `PonyToolboxAdvancedPromptStyler` | Prompt Styler-Pony | Apply style templates to positive and negative prompts. |
 | `PonyToolboxAbsoluteAnySwitch` | Absolute Any Switch-Pony | Select the first valid branch while skipping muted, bypassed, and empty inputs. |
-| `PonyToolboxMatting` | Matting-Pony | Unified INSPYRENET and FeyNoBg matting with RGBA, mask, and mask preview output. |
+| `PonyToolboxMatting` | Matting-Pony | Unified INSPYRENET, FeyNoBg, and BEN3 matting with RGBA, mask, and mask preview output. |
 
 This release registers only the current `PonyToolbox` node IDs. Legacy aliases are not registered; re-add replaced nodes after upgrading.
 
@@ -79,12 +79,26 @@ ComfyUI/models/RMBG/INSPYRENET/inspyrenet.pth
 ComfyUI/models/RMBG/FeyNoBg/FeyNobg.safetensors
 ComfyUI/models/RMBG/FeyNoBg/config.json
 ComfyUI/models/RMBG/FeyNoBg/preprocessor_config.json
+ComfyUI/models/ben3/ben3_fp16.safetensors
+ComfyUI/models/ben3/ben3.safetensors
 ```
 
 `Matting-Pony` reads local checkpoints without calling the original RMBG node.
 FeyNoBg uses only the three local files listed above and the model code bundled
 with this plugin. It does not import or require the separate `nobg` package.
 The compatibility code is bundled under Apache-2.0 attribution.
+
+BEN3 model code is bundled under MIT attribution. The `BEN3 Weights` control
+stays visible and is disabled with a `***` marker outside BEN3 mode. FP16 is the
+default because it uses less VRAM. In comparison tests the FP16 and FP32 masks
+had a mean absolute error of roughly `0.000003-0.000021` on the 0-1 scale and
+binary IoU above `0.99993`, so FP32 is only useful for numerical troubleshooting.
+
+`Input Image Pixel Size` is shared by BEN3 and INSPYRENET. Its range is
+`768-2048` with step `256`, defaulting to `1280`. BEN3's official weights are
+trained around 1024; 1280 or higher can improve some hair and thin-line edges at
+a higher VRAM and runtime cost. FeyNoBg always uses 1024 and ignores this control.
+The output mask is still restored to the original image resolution.
 
 Memory options:
 
@@ -97,10 +111,12 @@ The model is registered with ComfyUI model management and can be released by oth
 
 | Control | Description |
 |---|---|
-| Matting model | Choose `INSPYRENET 抠图` or `FeyNoBg 抠图`. |
+| Matting model | Choose `INSPYRENET 抠图`, `FeyNoBg 抠图`, or `BEN3 抠图`. |
+| BEN3 weights | Always visible; editable only in BEN3 mode. `FP16 快速` is recommended. |
+| Input image pixel size | Shared by BEN3 and INSPYRENET, range `768-2048`, step `256`, default `1280`. FeyNoBg always uses `1024`. |
 | Sensitivity | Adjusts mask contrast. |
-| Mask offset percent | Positive values grow the mask; negative values shrink it. The default is `-0.1%`. |
-| Mask feather percent | Softens the mask after offset. The default is `0.07%`. |
+| Mask offset percent | Positive values grow the mask; negative values shrink it. Range `-0.1%` to `0.1%`, step `0.01%`, default `0`. |
+| Mask feather percent | Softens the mask after offset. Range `0` to `0.1%`, step `0.01%`, default `0`. |
 | Invert output | Inverts the final mask. |
 | Refine foreground | Estimates cleaner foreground colors for hair and translucent edges. |
 | Background mode | Output RGBA transparency or composite over a solid color. |
@@ -109,6 +125,23 @@ The model is registered with ComfyUI model management and can be released by oth
 
 Mask percentages use `sqrt(width * height)` as their reference length and are
 capped at 64 effective pixels for both offset and feather.
+Nonzero offsets retain subpixel precision instead of being rounded up to one
+pixel, and feathering accepts fractional Gaussian radii.
+
+The `BEN3 Weights` and `Input Image Pixel Size` controls are optional widgets
+appended after the existing controls. Old workflows keep their original widget
+values and use defaults when these controls are absent.
+
+### SC-Sdppp panel compatibility
+
+- Node IDs, connection types, and existing widget keys remain unchanged.
+- BEN3-only controls stay visible in other backend modes, disabled with an
+  unsupported placeholder instead of disappearing.
+- The SC-Sdppp panel shows `***（不支持）` and prevents edits that do not apply
+  to the current backend.
+- PrimitiveNode controls inherit the target widget's original minimum, maximum,
+  and step. Previously cached incorrect ranges are corrected automatically.
+- BEN3 and INSPYRENET share the input image pixel size. FeyNoBg always uses 1024.
 
 ## Installation
 
@@ -124,4 +157,4 @@ Install dependencies with the Python interpreter used by ComfyUI:
 python -m pip install -r requirements.txt
 ```
 
-Restart ComfyUI. The matting node uses local INSPYRENET and FeyNoBg model files and does not require the ComfyUI-RMBG custom node.
+Restart ComfyUI. The matting node uses local INSPYRENET, FeyNoBg, and BEN3 model files and does not require the ComfyUI-RMBG custom node.

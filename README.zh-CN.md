@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-ComfyUI 小马工具箱是一套持续扩展的 ComfyUI 工作流工具，目前包含文本预设、文本编辑、提示词处理、绝对任意切换，以及支持 INSPYRENET 与 FeyNoBg 的抠图节点。
+ComfyUI 小马工具箱是一套持续扩展的 ComfyUI 工作流工具，目前包含文本预设、文本编辑、提示词处理、绝对任意切换，以及支持 INSPYRENET、FeyNoBg 与 BEN3 的抠图节点。
 
 ![总览](docs/images/00_overview.png)
 
@@ -17,7 +17,7 @@ ComfyUI 小马工具箱是一套持续扩展的 ComfyUI 工作流工具，目前
 | `PonyToolboxAdvancedTextConcat` | 高级文本拼接-小马 | 拼接 1～32 行动态文本，支持自定义分隔符和转义字符解析。 |
 | `PonyToolboxAdvancedPromptStyler` | 提示词风格器-小马 | 将样式模板应用到正负提示词，并支持自定义样式名称。 |
 | `PonyToolboxAbsoluteAnySwitch` | 绝对任意切换-小马 | 按编号选择首个非空有效分支，兼容静音和旁路上游。 |
-| `PonyToolboxMatting` | 抠图-小马 | 统一支持 INSPYRENET 与 FeyNoBg，输出 RGBA、遮罩和遮罩图。 |
+| `PonyToolboxMatting` | 抠图-小马 | 统一支持 INSPYRENET、FeyNoBg 与 BEN3，输出 RGBA、遮罩和遮罩图。 |
 
 本版本只注册当前的 `PonyToolbox` 节点 ID，不提供旧节点别名；升级后请重新添加被替换的节点。
 
@@ -79,11 +79,23 @@ ComfyUI/models/RMBG/INSPYRENET/inspyrenet.pth
 ComfyUI/models/RMBG/FeyNoBg/FeyNobg.safetensors
 ComfyUI/models/RMBG/FeyNoBg/config.json
 ComfyUI/models/RMBG/FeyNoBg/preprocessor_config.json
+ComfyUI/models/ben3/ben3_fp16.safetensors
+ComfyUI/models/ben3/ben3.safetensors
 ```
 
 `抠图-小马` 直接读取本地模型，不调用原 RMBG 节点。FeyNoBg 只使用上面列出的
 3 个本地文件和插件内置模型代码，不导入、也不要求单独安装 `nobg` 包。
 兼容代码按 Apache-2.0 声明内嵌在插件中。
+
+BEN3 的模型代码按 MIT 声明内嵌在插件中。`BEN3 权重` 控件会保持可见；
+未选择 `BEN3 抠图` 时该控件会被禁用并标记为 `***`。默认使用显存更低的 FP16。
+实测 FP16 与 FP32 的遮罩平均差约为 `0.000003～0.000021`（0～1 范围），
+二值遮罩 IoU 均高于 `0.99993`，常规抠图无需使用 FP32。
+
+`输入图像像素值` 用于 BEN3 与 INSPYRENET，范围 `768–2048`、步进 `256`、
+默认 `1280`。BEN3 官方权重按 1024 训练；使用 1280 或更高值可改善部分
+发丝和细线边缘，但显存与耗时也会增加。
+FeyNoBg 固定按 1024 推理，并忽略该控件的当前值。推理后遮罩仍恢复到原图分辨率。
 
 显存策略：
 
@@ -96,17 +108,32 @@ ComfyUI/models/RMBG/FeyNoBg/preprocessor_config.json
 
 | 控件 | 说明 |
 |---|---|
-| 抠图模型 | 选择 `INSPYRENET 抠图` 或 `FeyNoBg 抠图`。 |
+| 抠图模型 | 选择 `INSPYRENET 抠图`、`FeyNoBg 抠图` 或 `BEN3 抠图`。 |
+| BEN3 权重 | 控件始终可见；仅 BEN3 模式可编辑，建议使用 `FP16 快速`。 |
+| 输入图像像素值 | BEN3 与 INSPYRENET 共用；范围 `768–2048`，步进 `256`，默认 `1280`。FeyNoBg 固定使用 `1024`。 |
 | 灵敏度 | 调整遮罩对比度。 |
-| 遮罩偏移百分比 | 正数扩张遮罩，负数收缩遮罩，默认 `-0.1%`。 |
-| 遮罩羽化百分比 | 在偏移后柔化遮罩边缘，默认 `0.07%`。 |
+| 遮罩偏移百分比 | 正数扩张遮罩，负数收缩遮罩；范围 `-0.1%–0.1%`，步进 `0.01%`，默认 `0`。 |
+| 遮罩羽化百分比 | 在偏移后柔化遮罩边缘；范围 `0–0.1%`，步进 `0.01%`，默认 `0`。 |
 | 反转输出 | 反转最终遮罩。 |
 | 细化前景边缘 | 估计更干净的前景颜色，改善发丝和半透明边缘。 |
 | 背景模式 | 输出透明 RGBA 或合成到纯色背景。 |
 | 背景颜色 | 纯色背景模式使用的十六进制颜色。 |
 | 显存策略 | 保持模型加载，或每次运行后卸载。 |
 
-遮罩百分比以 `sqrt(宽 × 高)` 为参考边长，偏移与羽化的有效像素半径均限制在 64 px 以内。
+遮罩百分比以 `sqrt(宽 × 高)` 为参考边长，偏移与羽化的有效像素半径均限制在
+64 px 以内。非零偏移保留亚像素精度，不再强制放大为至少 1 px；羽化直接使用
+小数像素半径。
+
+新增的 `BEN3 权重` 和 `输入图像像素值` 是追加在节点末尾的可选控件，
+原有控件顺序和内部键不变；旧工作流会使用默认值。
+
+### SC-Sdppp 面板兼容
+
+- 节点 ID、连线类型和原有控件键保持不变。
+- BEN3 专属控件不会在其他抠图模式下隐藏，而是禁用并显示不支持占位。
+- SC-Sdppp 面板会显示 `***（不支持）`，并阻止编辑不适用于当前后端的控件。
+- PrimitiveNode 会继承目标控件的原始最小、最大和步进范围；已有错误范围缓存会自动纠正。
+- 输入图像像素值变更时，BEN3 与 INSPYRENET 使用同一个值，FeyNoBg 始终使用 1024。
 
 ## 安装
 
@@ -122,4 +149,4 @@ ComfyUI/custom_nodes/Comfyui_PonyToolbox
 python -m pip install -r requirements.txt
 ```
 
-重启 ComfyUI。抠图节点使用本地 INSPYRENET 与 FeyNoBg 模型文件，不依赖 ComfyUI-RMBG 自定义节点。
+重启 ComfyUI。抠图节点使用本地 INSPYRENET、FeyNoBg 与 BEN3 模型文件，不依赖 ComfyUI-RMBG 自定义节点。
