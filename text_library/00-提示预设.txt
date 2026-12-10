@@ -28,8 +28,10 @@ Qwen高清修复***
 
 Qwen扩图***
 Outpaint the image: replace the solid Blue areas with a seamless continuation of the scene, keeping the existing picture unchanged.
-
 移除图像中的灰色区域，无缝自然延展为完整图像。
+
+填色移除内容***
+移除图像中的绿色区域
 
 照片精修***
 高质量人像修复，哈苏相机画质，去除面部瑕疵但轻微的保留真实皮肤毛孔和质感，去除伪影和运动模糊，光线柔和自然，增强面部立体感和眼神光，极度写实，细节丰富（发丝、睫毛），保持原图人物特征和构图不变，色调和色彩仅轻微改变，无塑料感，8K分辨率。  
