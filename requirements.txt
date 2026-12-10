@@ -3,5 +3,7 @@ Pillow
 safetensors>=0.6
 torch>=2.8
 torchvision
-transformers>=4.57,<5
+# Transformers 5.x is required by the installed Diffusers/Kandinsky stack.
+# This plugin was validated in the old bundle with Transformers 5.24.1.
+transformers>=4.57,<6
 transparent-background>=1.3.4
