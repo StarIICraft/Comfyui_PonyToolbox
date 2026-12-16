@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-ComfyUI 小马工具箱是一套持续扩展的 ComfyUI 工作流工具，目前包含文本预设、文本编辑、提示词处理、绝对任意切换，以及支持 INSPYRENET、FeyNoBg 与 BEN3 的抠图节点。
+ComfyUI 小马工具箱是一套持续扩展的 ComfyUI 工作流工具，目前包含文本预设、文本编辑、提示词处理、绝对任意切换、单图与文件夹批量 Logo／水印，以及支持 INSPYRENET、FeyNoBg 与 BEN3 的抠图节点。
 
 ![总览](docs/images/00_overview.png)
 
@@ -18,10 +18,23 @@ ComfyUI 小马工具箱是一套持续扩展的 ComfyUI 工作流工具，目前
 | `PonyToolboxAdvancedPromptStyler` | 提示词风格器-小马 | 将样式模板应用到正负提示词，并支持自定义样式名称。 |
 | `PonyToolboxAbsoluteAnySwitch` | 绝对任意切换-小马 | 按编号选择首个非空有效分支，兼容静音和旁路上游。 |
 | `PonyToolboxMatting` | 抠图-小马 | 统一支持 INSPYRENET、FeyNoBg 与 BEN3，输出 RGBA、遮罩和遮罩图。 |
+| `PonyBatchWatermarkLoadFolder` | Pony 图像文件夹批量输入 | 递归扫描图像并保留原图名、尺寸、方向与属性，不要求批次内尺寸一致。 |
+| `PonyBatchWatermark` | Pony 批量 Logo／水印 | 对单图或文件夹批次缩放并叠加单贴图／阵列贴图，支持主体避让、混合、投影及连续叠加。 |
+| `PonyBatchWatermarkSave` | Pony 批量水印保存图像 | 逐张保存结果，可设置前缀、目录、格式、DPI 和属性清理。 |
 
-本版本只注册当前的 `PonyToolbox` 节点 ID，不提供旧节点别名；升级后请重新添加被替换的节点。
+既有功能继续使用当前的 `PonyToolbox` 节点 ID，不提供旧节点别名；升级后请重新添加被替换的节点。
 
 本次只调整显示名称和标签，不改变节点 ID、连线或内部控件键。继续使用当前 `PonyToolbox` ID 的已有工作流保持兼容。
+
+## 批量 Logo／水印
+
+三个批处理节点位于 **PonyToolbox → 批处理**。文件夹批次支持混合横竖图，不会为了拼接张量而补边；默认输出到 `ComfyUI/output/output/Pony Batch watermark logo`。
+
+- 主节点按“共用设置 → 单贴图模式 → 阵列贴图模式”显示控件，支持手动宽高或百万像素、Lanczos、Photoshop 0–12 质量、位置抖动、常用混合模式、百分比投影、阵列主体淡化及快速主体避让。
+- `继续贴图输出` 可连接另一个主节点的 `继续贴图输入`；后续节点直接在前一节点的内存结果上叠加，缩放、裁剪、插值和输出质量由链首继承并锁定，最终只编码一次。
+- 文件夹图像由保存节点逐张解码、处理和保存；投影扩张只处理缩小后的 Logo 轮廓，避免 4K 批量任务在整张画布上扫描大滤波核。
+
+Logo 透明通道请把 `LoadImage` 的 `MASK` 接到主节点的“透明区蒙版”，并将主节点的“输出质量”接到保存节点的“质量”。完整参数、连线和性能说明见[批量 Logo／水印中文指南](BATCH_WATERMARK_README.zh-CN.md)。
 
 ## 示例工作流
 

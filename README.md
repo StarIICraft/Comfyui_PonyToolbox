@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-ComfyUI Pony Toolbox is a growing utility collection for ComfyUI workflows, covering text preset selection, prompt processing, generic branch switching, and unified INSPYRENET/FeyNoBg/BEN3 matting.
+ComfyUI Pony Toolbox is a growing utility collection for ComfyUI workflows, covering text preset selection, prompt processing, generic branch switching, single-image and folder-batch logo/watermarking, and unified INSPYRENET/FeyNoBg/BEN3 matting.
 
 ![Overview](docs/images/00_overview.png)
 
@@ -18,10 +18,23 @@ ComfyUI Pony Toolbox is a growing utility collection for ComfyUI workflows, cove
 | `PonyToolboxAdvancedPromptStyler` | Prompt Styler-Pony | Apply style templates to positive and negative prompts. |
 | `PonyToolboxAbsoluteAnySwitch` | Absolute Any Switch-Pony | Select the first valid branch while skipping muted, bypassed, and empty inputs. |
 | `PonyToolboxMatting` | Matting-Pony | Unified INSPYRENET, FeyNoBg, and BEN3 matting with RGBA, mask, and mask preview output. |
+| `PonyBatchWatermarkLoadFolder` | Pony Image Folder Batch Input | Recursively scans images while retaining original names, dimensions, orientation, and metadata; mixed sizes are allowed. |
+| `PonyBatchWatermark` | Pony Batch Logo/Watermark | Resizes and overlays a single logo or an array on one image or a folder batch, with subject avoidance, blend modes, shadows, and chaining. |
+| `PonyBatchWatermarkSave` | Pony Batch Watermark Image Saver | Saves results one at a time with filename prefix, output directory, format, DPI, and metadata controls. |
 
-This release registers only the current `PonyToolbox` node IDs. Legacy aliases are not registered; re-add replaced nodes after upgrading.
+Existing features continue to use the current `PonyToolbox` node IDs. Legacy aliases are not registered; re-add replaced nodes after upgrading.
 
 Display-name and label updates do not change node IDs, connections, or widget keys. Existing workflows that use the current `PonyToolbox` IDs remain compatible.
+
+## Batch logo and watermark
+
+The three batch nodes are under **PonyToolbox → Batch**. Folder batches may mix portrait and landscape images without padding them into a common tensor. The default destination is `ComfyUI/output/output/Pony Batch watermark logo`.
+
+- The main node groups controls as **Shared settings → Single watermark → Array watermark**. It supports manual dimensions or megapixels, Lanczos resampling, Photoshop-style quality levels 0–12, position jitter, common blend modes, percentage-based shadows, reduced array opacity over the subject, and fast subject avoidance.
+- Connect `Continue watermark output` to another main node's `Continue watermark input` to add more marks. The next node overlays the previous in-memory result, inherits and locks resize, crop, interpolation, and output quality from the chain root, and encodes only once at the final save.
+- The saver decodes, processes, and writes folder images one at a time. Shadow dilation operates only on the reduced logo's alpha outline instead of scanning a large kernel across the full 4K canvas.
+
+Connect the `MASK` from `LoadImage` to the main node's **Transparent area mask** for a logo with alpha, and connect the main node's **Output quality** socket to the saver's **Quality** input. See the [detailed Chinese batch watermark guide](BATCH_WATERMARK_README.zh-CN.md) for every control and connection.
 
 ## Examples
 
