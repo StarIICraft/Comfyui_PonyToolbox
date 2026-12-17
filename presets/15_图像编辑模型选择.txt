@@ -15,7 +15,7 @@
     "model": "gemini-nano-banana-2.1"
   },
   "香蕉3": {
-    "model": "gemini-3-pro-image"
+    "model": "gemini-nano-banana-3"
   },
   "Qwen": {
     "model": "qwen-image-3.0"
