@@ -111,7 +111,7 @@ class WatermarkSettings:
     array_gap_percent: float
     array_subject_opacity: float
     position_jitter: bool
-    jitter_pixels: int
+    jitter_percent: float
     single_layer_mode: str
     array_layer_mode: str
     shadow: bool
@@ -505,6 +505,10 @@ def _jitter(
     ]
 
 
+def _jitter_amount(tile_size: tuple[int, int], percent: float) -> int:
+    return max(0, round(min(tile_size) * percent / 100.0))
+
+
 def _single_positions(
     background: Image.Image,
     tile_size: tuple[int, int],
@@ -545,7 +549,8 @@ def _single_positions(
     else:
         position = rng.choice(candidates)
     if settings.position_jitter:
-        return _jitter([position], tile_size, background.size, settings.edge_distance_percent, settings.jitter_pixels, rng)
+        amount = _jitter_amount(tile_size, settings.jitter_percent)
+        return _jitter([position], tile_size, background.size, settings.edge_distance_percent, amount, rng)
     return [position]
 
 
@@ -566,6 +571,7 @@ def _array_positions(
     if settings.array_gap_percent < 0:
         raise ValueError("阵列间距百分比不能小于 0。")
     gap = round(max(tile_size) * settings.array_gap_percent / 100.0)
+    jitter_amount = _jitter_amount(tile_size, settings.jitter_percent) if settings.position_jitter else 0
     cols = _fit_count(available_w, tile_w, gap)
     rows = _fit_count(available_h, tile_h, gap)
     pitch_x, pitch_y = tile_w + gap, tile_h + gap
@@ -609,7 +615,7 @@ def _array_positions(
                 shift = pitch_x // 2 if settings.array_pattern == "网格偏移阵列" and row % 2 else 0
                 x = start_x + col * pitch_x + shift
                 if settings.position_jitter:
-                    jitter = min(settings.jitter_pixels, gap // 2)
+                    jitter = min(jitter_amount, gap // 2)
                     x += rng.randint(-jitter, jitter)
                     y_jittered = y + rng.randint(-jitter, jitter)
                     positions.append((max(margin, min(width - margin - tile_w, x)), max(margin, min(height - margin - tile_h, y_jittered))))
@@ -623,7 +629,7 @@ def _array_positions(
             tile_size,
             background.size,
             settings.edge_distance_percent,
-            min(settings.jitter_pixels, gap // 2),
+            min(jitter_amount, gap // 2),
             rng,
         )
     return positions
@@ -1052,6 +1058,7 @@ class PonyBatchWatermark(io.ComfyNode):
                     tooltip="白色代表透明区域，与 ComfyUI LoadImage 的 RGBA MASK 一致；接入后会裁掉透明留白。",
                 ),
                 io.Combo.Input("input_mode", display_name="输入模式", options=["输入文件夹批处理", "接入单图"], default="输入文件夹批处理"),
+                io.Combo.Input("placement_mode", display_name="贴图模式", options=["单贴图", "阵列贴图"], default="单贴图"),
                 io.Image.Input("single_image", display_name="单图", optional=True),
                 PONY_IMAGE_BATCH.Input("image_batch", display_name="图像批次", optional=True),
                 PONY_WATERMARK_CHAIN.Input(
@@ -1072,13 +1079,20 @@ class PonyBatchWatermark(io.ComfyNode):
                 io.Float.Input("watermark_size_percent", display_name="贴图占画面百分比", default=12.0, min=0.1, max=100.0, step=0.5, tooltip="按输出图像短边的百分比确定 Logo 宽度；参考图的城堡标记约为短边的 12%。"),
                 io.Float.Input("edge_distance_percent", display_name="贴图距画面边缘（短边百分比）", default=2.0, min=0.0, max=49.0, step=0.25, tooltip="参考图的横向留边约为短边的 1%–2%。"),
                 io.Boolean.Input("position_jitter", display_name="开启位置抖动", default=False),
-                io.Int.Input("jitter_pixels", display_name="位置抖动像素", default=8, min=0, max=256),
+                io.Float.Input(
+                    "jitter_pixels",
+                    display_name="位置抖动（贴图短边百分比）",
+                    default=8.0,
+                    min=0.0,
+                    max=100.0,
+                    step=0.5,
+                    tooltip="按贴图可见短边的百分比计算最大横向和纵向抖动；贴图及输出分辨率越大，像素位移越大。默认 8% 对应原设置约 14 像素、170 像素短边的效果。",
+                ),
                 io.Boolean.Input("shadow", display_name="开启贴图投影", default=False),
                 io.Float.Input("shadow_range", display_name="投影范围（贴图短边百分比）", default=80.0, min=0.0, max=300.0, step=5.0),
                 io.Float.Input("shadow_feather", display_name="投影羽化（贴图短边百分比）", default=60.0, min=0.0, max=300.0, step=5.0),
                 io.Float.Input("shadow_opacity", display_name="投影透明度", default=0.45, min=0.0, max=1.0, step=0.05),
                 io.Float.Input("watermark_opacity", display_name="贴图透明度", default=1.0, min=0.0, max=1.0, step=0.05),
-                io.Combo.Input("placement_mode", display_name="贴图模式", options=["单贴图", "阵列贴图"], default="单贴图"),
                 io.Combo.Input("single_position", display_name="单贴图位置", options=SINGLE_POSITIONS, default="四角随机"),
                 io.Boolean.Input("avoid_subject", display_name="避开主体（快速显著性）", default=True, tooltip="结合快速视觉显著性与轮廓密度，从多个候选位置中优先选择低重叠、远离主体的一侧；不下载模型。固定到单一位置时不会移动。"),
                 io.Combo.Input("single_layer_mode", display_name="单贴图图层模式", options=SINGLE_LAYER_MODES, default=SINGLE_LAYER_MODES[0], tooltip="自动模式只在贴图区域平均亮度低于 22% 时使用滤色，其余情况使用正常模式，避免中等亮度背景偏色。"),
@@ -1120,9 +1134,13 @@ class PonyBatchWatermark(io.ComfyNode):
     ) -> io.NodeOutput:
         output_quality = int(values["output_quality"])
         logo = _prepare_logo(_tensor_to_images(watermark, "Logo／水印图像")[0], watermark_mask)
-        settings = _settings_from_inputs(seed=values["seed"], **{
-            key: values[key] for key in WatermarkSettings.__dataclass_fields__ if key != "seed"
-        })
+        settings_values = {}
+        for key in WatermarkSettings.__dataclass_fields__:
+            if key == "seed":
+                continue
+            input_key = "jitter_pixels" if key == "jitter_percent" else key
+            settings_values[key] = values[input_key]
+        settings = _settings_from_inputs(seed=values["seed"], **settings_values)
 
         if chain_input is not None:
             if not isinstance(chain_input, WatermarkChain):

@@ -34,7 +34,7 @@ def settings(**changes):
         array_gap_percent=20.0,
         array_subject_opacity=1.0,
         position_jitter=False,
-        jitter_pixels=8,
+        jitter_percent=8.0,
         single_layer_mode="正常",
         array_layer_mode="正常",
         shadow=False,
@@ -534,8 +534,10 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(values["shadow_range"].default, 80.0)
         self.assertEqual(values["shadow_feather"].default, 60.0)
         self.assertEqual(values["array_subject_opacity"].default, 0.25)
+        self.assertEqual(values["jitter_pixels"].default, 8.0)
         self.assertTrue(any(item.id == "chain_input" for item in schema.inputs))
         input_ids = [item.id for item in schema.inputs]
+        main_switches = ["input_mode", "placement_mode"]
         shared = [
             "seed",
             "resize_mode",
@@ -555,12 +557,15 @@ class SchemaTests(unittest.TestCase):
             "shadow_feather",
             "shadow_opacity",
             "watermark_opacity",
-            "placement_mode",
         ]
         single = ["single_position", "avoid_subject", "single_layer_mode"]
         array = ["array_pattern", "array_gap_percent", "array_subject_opacity", "array_layer_mode"]
-        positions = [input_ids.index(name) for name in shared + single + array]
+        positions = [input_ids.index(name) for name in main_switches + shared + single + array]
         self.assertEqual(positions, sorted(positions))
+
+    def test_jitter_percentage_scales_with_watermark_size(self):
+        self.assertEqual(watermark._jitter_amount((170, 170), 8.0), 14)
+        self.assertEqual(watermark._jitter_amount((340, 340), 8.0), 27)
 
 
 if __name__ == "__main__":

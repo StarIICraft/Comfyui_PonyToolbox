@@ -14,7 +14,8 @@ const LOCKED_WHEN_CHAINED = [
     "output_quality",
 ];
 const SECTION_HEADERS = [
-    { name: "__pony_watermark_section_shared", title: "共用设置", before: "input_mode" },
+    { name: "__pony_watermark_section_main", title: "主要切换", before: "input_mode" },
+    { name: "__pony_watermark_section_shared", title: "共用设置", before: "seed" },
     { name: "__pony_watermark_section_single", title: "单贴图模式", before: "single_position" },
     { name: "__pony_watermark_section_array", title: "阵列贴图模式", before: "array_pattern" },
 ];

@@ -30,7 +30,7 @@ Display-name and label updates do not change node IDs, connections, or widget ke
 
 The three batch nodes are under **PonyToolbox → Batch**. Folder batches may mix portrait and landscape images without padding them into a common tensor. The default destination is `ComfyUI/output/output/Pony Batch watermark logo`.
 
-- The main node groups controls as **Shared settings → Single watermark → Array watermark**. It supports manual dimensions or megapixels, Lanczos resampling, Photoshop-style quality levels 0–12, position jitter, common blend modes, percentage-based shadows, reduced array opacity over the subject, and fast subject avoidance.
+- The main node groups controls as **Main switches → Shared settings → Single watermark → Array watermark**. It supports manual dimensions or megapixels, Lanczos resampling, Photoshop-style quality levels 0–12, position jitter proportional to the watermark's short edge, common blend modes, percentage-based shadows, reduced array opacity over the subject, and fast subject avoidance.
 - Connect `Continue watermark output` to another main node's `Continue watermark input` to add more marks. The next node overlays the previous in-memory result, inherits and locks resize, crop, interpolation, and output quality from the chain root, and encodes only once at the final save.
 - The saver decodes, processes, and writes folder images one at a time. Shadow dilation operates only on the reduced logo's alpha outline instead of scanning a large kernel across the full 4K canvas.
 
